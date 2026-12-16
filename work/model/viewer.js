@@ -3,19 +3,34 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
 
-const scene=new THREE.Scene();scene.background=new THREE.Color('#101517');
-const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);
+import { createLayoutSwitch, kitchen, bounds, fitSpan, scaleLength } from './study.js';
+
+const $ = selector => document.querySelector(selector);
+const stage = $('#scene');
+const scene=new THREE.Scene();scene.background=new THREE.Color('#162322');
+let renderer;
+try {
+  renderer=new THREE.WebGLRenderer({antialias:true});
+} catch (error) {
+  $('#fallback').textContent = 'This viewer requires WebGL 2. Try a browser with hardware acceleration enabled.';
+  throw error;
+}
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.18;
-document.querySelector('#scene').appendChild(renderer.domElement);
+stage.prepend(renderer.domElement);
 const camera=new THREE.OrthographicCamera(-9,9,7,-7,.1,250);
-const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.maxPolarAngle=Math.PI*.485;controls.minDistance=3;controls.maxDistance=90;
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true;
+controls.screenSpacePanning=true;
+controls.minZoom=.42;
+controls.maxZoom=12;
 scene.add(new THREE.HemisphereLight(0xdce9ee,0x514635,2.25));
 const sun=new THREE.DirectionalLight(0xffe6c6,4);sun.position.set(-7,17,4);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-16,right:16,top:15,bottom:-15,near:1,far:50});sun.shadow.bias=-.0005;sun.shadow.normalBias=.025;scene.add(sun);
 const fill=new THREE.DirectionalLight(0xc9dcff,1.3);fill.position.set(8,9,-10);scene.add(fill);
-const root=new THREE.Group();root.name='House - approximate reconstruction - metres';root.userData={source:'House-plans.pdf, sheets A-100 to A-103; owner room photographs',units:'metres',status:'Concept reconstruction: inconsistent printed dimensions; heights and furnishings estimated',front:'positive Z',rear:'negative Z'};scene.add(root);
-const levels={},upper=[],roofParts=[],nameSprites=[];let current;
+const root=new THREE.Group();root.name='House - approximate reconstruction - metres';root.userData={source:'Approximate reconstruction',units:'metres',status:'Concept reconstruction: inconsistent printed dimensions; heights and furnishings estimated',front:'positive Z',rear:'negative Z'};scene.add(root);
+const levels={},upper=[],roofParts=[],anchors=[];
+let current,gardenGroup;
 const C={wall:'#d6d2c7',cream:'#e8e0ce',blue:'#8fa9b4',navy:'#253c59',red:'#853946',white:'#edece4',grey:'#a9b3b5',dark:'#242829',wood:'#96724b',darkwood:'#49372c',green:'#275d40',metal:'#939e9f',tile:'#a7aaa5',rug:'#d9d3c4'};
 const mats=new Map();
 function mat(c,options={}){let key=c+JSON.stringify(options);if(!mats.has(key))mats.set(key,new THREE.MeshStandardMaterial({color:c,roughness:.78,...options}));return mats.get(key)}
@@ -45,7 +60,10 @@ function wall(n,a,b,t=.18,c=C.wall,holes=[],height=2.68){
  return g;
 }
 function extWalls(first=false){wall('Right exterior',[7.32,-9.42],[7.32,0],.24,C.cream);wall('Left rear exterior',[.1,-9.42],[.1,-5.04],.24,C.cream);wall('Left front exterior',[.1,-5.04],[.1,-1.8],.24,C.cream,[{start:1.72,width:.85,type:'window'}]);wall('Angled front bay',[.1,-1.8],[1.44,-.1],.24,C.cream,[{start:.16,width:1.86,type:'window'}]);wall('Front facade',[1.44,-.1],[7.32,-.1],.24,C.cream,first?[{start:.5,width:1.25,type:'window'},{start:3.32,width:1.25,type:'window'}]:[{start:.5,width:1.2,type:'window'},{start:4,width:.9,type:'glassdoor'}]);}
-function label(text,x,z){const c=document.createElement('canvas');c.width=768;c.height=100;const ctx=c.getContext('2d');ctx.fillStyle='rgba(18,26,29,.86)';ctx.beginPath();ctx.roundRect(0,0,768,100,25);ctx.fill();ctx.font='42px Segoe UI';ctx.textAlign='center';ctx.fillStyle='#f5efdf';ctx.fillText(text,384,63);const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));s.scale.set(2.35,.305,1);s.position.set(x,.2,z);s.name='Label '+text;current.add(s);nameSprites.push(s)}
+// Store local anchors only. The overlay renders readable text at any zoom.
+function label(text,x,z,dimension=false){
+  anchors.push({text,x,z,parent:current,dimension});
+}
 function rug(n,x,z,w,d,c,pattern=false){box(n,x,z,w,d,.018,c,.045);if(pattern){for(let a=-w/2+.22;a<w/2;a+=.48)for(let b=-d/2+.18;b<d/2;b+=.5){const m=box('Rug diamond',x+a,z+b,.15,.17,.008,((Math.round((a+w/2)/.48)+Math.round((b+d/2)/.5))%3===0?'#a65846':'#3d586a'),.058);m.rotation.y=Math.PI/4}}}
 function chair(n,x,z,rot=0,c=C.wood,office=false){const g=group(n);g.position.set(x,0,z);g.rotation.y=rot;box('Seat',0,0,.43,.44,.08,c,.46,g);box('Chair back',0,.2,.43,.055,.49,c,.74,g);if(office){cyl('Pedestal',0,0,.035,.42,C.dark,.23,g);box('Chair foot',0,0,.48,.06,.04,C.dark,.04,g);box('Chair foot',0,0,.06,.48,.04,C.dark,.04,g)}else for(let a of [-.16,.16])for(let b of [-.16,.16])box('Leg',a,b,.035,.035,.45,c,.225,g)}
 function desk(n,x,z,w,d,c=C.white,rot=0){const g=group(n);g.position.set(x,0,z);g.rotation.y=rot;box('Desk top',0,0,w,d,.055,c,.74,g);for(let a of [-w/2+.06,w/2-.06])for(let b of [-d/2+.05,d/2-.05])box('Desk leg',a,b,.035,.035,.72,C.metal,.36,g);box('Monitor stand',0,.03,.22,.16,.025,C.dark,.79,g);box('Monitor',0,-d*.24,.62,.035,.38,C.dark,1.01,g);return g}
@@ -133,13 +151,13 @@ function rearGardenDoors(){
  }
  box('Garden door lintel',.95,0,2.03,.12,.09,C.darkwood,2.22,g);box('Garden threshold',.95,0,2.03,.13,.035,'#8e8775',.025,g);
  // Thermostat on the right-hand wall establishes which three leaves open inward.
- box('Dining room thermostat',4.005,-8.8,.025,.19,.11,'#e7e5d8',1.35);box('Thermostat screen',3.989,-8.8,.008,.11,.045,C.dark,1.36);
+ box('Dining room thermostat',4.005,-9.08,.025,.19,.11,'#e7e5d8',1.35);box('Thermostat screen',3.989,-9.08,.008,.11,.045,C.dark,1.36);
  setGardenDoors(false);
 }
 function setGardenDoors(open){gardenPivots.forEach(({pivot,sign})=>pivot.rotation.y=open?sign*Math.PI*.26:0);}
 function garden(){buildPhotoGarden();}
 // Outdoor geometry is estimated from photographs; dimensions are not surveyed.
-const exteriorRoofParts=[],dimensionParts=[],dimensionSprites=[];
+const exteriorRoofParts=[],dimensionParts=[];
 let brickTexture;
 const brickMaterials=new Map();
 function brickMat(w,h){
@@ -149,18 +167,17 @@ function brickMat(w,h){
 function photoBrickWall(n,a,b,t,holes=[],height=2.25){const g=wall(n,a,b,t,'#a77258',holes,height);g.traverse(o=>{if(o.isMesh&&o.name===n+' masonry'){o.geometry.computeBoundingBox();const b=o.geometry.boundingBox;o.material=brickMat(b.max.x-b.min.x,b.max.y-b.min.y);}});return g;}
 function outdoorDim(text,a,b,offset=0){
  const g=group('Estimated dimension '+text);dimensionParts.push(g);beam('Dimension line',[a[0],.08,a[1]],[b[0],.08,b[1]],.012,'#d6c49e',g);for(const p of [a,b])beam('Dimension tick',[p[0]-.09,.08,p[1]-.09],[p[0]+.09,.08,p[1]+.09],.015,'#d6c49e',g);
- label(text,(a[0]+b[0])/2,(a[1]+b[1])/2+offset);const s=nameSprites[nameSprites.length-1];s.userData.dimension=true;s.scale.set(2.7,.35,1);dimensionSprites.push(s);
+ label(text,(a[0]+b[0])/2,(a[1]+b[1])/2+offset,true);
 }
-function setOutdoorDimensions(on){dimensionParts.forEach(g=>g.visible=on);dimensionSprites.forEach(g=>g.visible=on);nameSprites.forEach(g=>{if(!g.userData.dimension)g.visible=!on&&(document.querySelector('#labels')?.checked??true)});}
+function outdoorLines(on){dimensionParts.forEach(g=>g.visible=on)}
 function setExteriorRoofs(on){exteriorRoofParts.forEach(g=>g.visible=on);}
 function greyMasonryMaterial(w,h){
  const c=document.createElement('canvas');c.width=512;c.height=256;const q=c.getContext('2d');q.fillStyle='#343d40';q.fillRect(0,0,512,256);
  for(let j=0;j<4;j++)for(let i=-1;i<5;i++){const v=67+(i*11+j*7+30)%14;q.fillStyle=`rgb(${v},${v+5},${v+6})`;q.fillRect(i*128+(j%2)*64+3,j*64+3,122,58);}
  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(w/.84,h/.26);return new THREE.MeshStandardMaterial({map:t,roughness:.96});
 }
-const SURVEY_SITE={"origin":[150158.97571276085,176905.19487093968],"xAxis":[-0.9468001696078692,-0.32182206082012166],"zAxis":[-0.32182206082012166,0.9468001696078692],"parcel":[[7.141,-22.922],[3.831,-23.115],[-0.785,-23.385],[-0.79,-23.385],[-0.725,-21.416],[-0.49,-14.196],[-0.482,-13.963],[-0.463,-13.371],[-0.327,-9.184],[-0.205,-5.762],[-0.077,-2.175],[2.024,0.0],[6.632,0.0],[7.777,-12.773],[8.185,-17.326],[8.678,-22.832],[7.141,-22.922]],"garage":[[3.471,-24.949],[3.822,-24.959],[3.831,-23.115],[7.141,-22.922],[7.16,-25.115],[8.878,-25.059],[9.12,-27.761],[3.379,-28.025],[3.471,-24.949]],"houseAndBrickWing":[[-0.205,-5.762],[-0.077,-2.175],[2.024,0.0],[6.632,0.0],[7.777,-12.773],[8.185,-17.326],[8.06,-19.554],[5.425,-19.71],[5.183,-17.567],[4.725,-17.65],[4.192,-10.491],[3.017,-10.627],[3.064,-9.304],[-0.327,-9.184],[-0.205,-5.762]],"source":"GRB WFS EPSG:31370","garageFeature":"GBG.7855611","houseFeature":"GBG.319140","garageParcel":[[3.379,-28.025],[-0.945,-28.223],[-0.941,-28.054],[-0.928,-27.637],[-0.842,-25.002],[-0.79,-23.385],[-0.785,-23.385],[3.831,-23.115],[7.141,-22.922],[8.678,-22.832],[8.878,-25.059],[9.12,-27.761],[3.379,-28.025]],"garageParcelId":"ADP.9010670"};
-// Metric site coordinates registered to the front facade. Footprints come from
-// GRB; separation into two brick roof sections and all fittings come from photos.
+// Garden and drive in the local model frame. Keep map registration data out of public builds.
+const exterior={"garageParcel":[[3.379,-28.025],[-0.945,-28.223],[-0.941,-28.054],[-0.928,-27.637],[-0.842,-25.002],[-0.79,-23.385],[-0.785,-23.385],[3.831,-23.115],[7.141,-22.922],[8.678,-22.832],[8.878,-25.059],[9.12,-27.761],[3.379,-28.025]],"garageModel":[[3.822,-23.35],[8.73,-23.35],[9.12,-27.761],[3.379,-28.025],[3.822,-23.35]],"pathPolygon":[[3.6878,-22.9578],[2.9122,-22.5422],[4.292,-19.9672],[4.406,-18.9342],[4.382,-18.9369],[4.3533,-18.6828],[3.8559,-18.773],[3.3386,-11.82],[3.3055,-11.3695],[4.1682,-11.3062],[4.2012,-11.7563],[4.6472,-17.7505],[5.1088,-17.6668],[5.2244,-18.688],[5.3173,-18.6983],[5.148,-20.2328],[3.6878,-22.9578]],"lawnPolygon":[[3.3114,-11.45],[3.3386,-11.82],[3.8559,-18.773],[4.3533,-18.6828],[4.382,-18.9369],[4.406,-18.9342],[4.292,-19.9672],[2.9122,-22.5422],[3.1134,-22.65],[-0.6962,-22.65],[-0.28,-11.45],[3.3114,-11.45]],"fenceEndPaving":[[-0.75,-22.65],[3.85,-22.65],[3.85,-23.115],[-0.79,-23.385],[-0.75,-22.65]]};
 function fenceRun(name,a,b,height=1.8){
  const len=Math.hypot(b[0]-a[0],b[1]-a[1]),g=group(name);g.position.set(a[0],0,a[1]);g.rotation.y=-Math.atan2(b[1]-a[1],b[0]-a[0]);
  box(name+' timber',len/2,0,len,.07,height-.3,'#695441',.3+(height-.3)/2,g,0);
@@ -170,7 +187,7 @@ function fenceRun(name,a,b,height=1.8){
 }
 function gardenBrickBuilding(name,p,facadeName,holes,low,high,roofName,slabName){
  const g=group(name),old=current;current=g;const innerFar=p.at(-1);
- g.userData={isOutbuilding:true,buildingId:name.startsWith('Smaller')?2:1,estimate:true,footprintPolygon:p,source:'GRB envelope plus photo roof division'};
+ g.userData={isOutbuilding:true,buildingId:name.startsWith('Smaller')?2:1,estimate:true,footprintPolygon:p,source:'Estimated envelope and roof'};
  polygon(slabName,p,'#73776e',-.09,.13);
  photoBrickWall(facadeName,p[0],innerFar,.16,holes,low);
  photoBrickWall(name+' boundary',p[2],p[1],.16,[],high);
@@ -191,12 +208,11 @@ function gardenBrickBuilding(name,p,facadeName,holes,low,high,roofName,slabName)
  if(!name.startsWith('Smaller')){cyl('Outbuilding roof flue',7.35,-16.3,.065,.85,C.metal,high+.35,roof);cyl('Roof flue collar',7.35,-16.3,.12,.08,C.metal,high+.05,roof);}
  current=old;return g;
 }
-const OWNER_EXTERIOR={"pathPolygon":[[3.687829427888401,-22.95781803305718],[2.9121705721115987,-22.54218196694282],[4.291986022210998,-19.967174260771408],[4.405972947515191,-18.934167750202157],[4.382031256446739,-18.93687848798742],[4.353268385327346,-18.68283998292593],[3.8559303561256697,-18.772968927082566],[3.338581276662289,-11.819985854567882],[3.30554418747467,-11.369480092918524],[4.168227637826681,-11.30621663989271],[4.201230956332925,-11.756261892250588],[4.6472411371270335,-17.75047616716002],[5.108760855529289,-17.666838314261796],[5.224379375002837,-18.68800048275893],[5.317345500588511,-18.69825881385804],[5.1480139777890015,-20.232825739228595],[3.687829427888401,-22.95781803305718]],"lawnPolygon":[[3.3114489806606446,-11.45],[3.338581276662289,-11.819985854567882],[3.8559303561256697,-18.772968927082566],[4.353268385327346,-18.68283998292593],[4.382031256446739,-18.93687848798742],[4.405972947515191,-18.934167750202157],[4.291986022210998,-19.967174260771408],[2.9121705721115987,-22.54218196694282],[3.113380281690137,-22.65],[-0.6962162162162162,-22.65],[-0.28,-11.45],[3.3114489806606446,-11.45]],"garageModel":[[3.822,-23.35],[8.73,-23.35],[9.12,-27.761],[3.379,-28.025],[3.822,-23.35]],"garageCorrection":"Owner confirms garage does not project into garden; forward map-derived section removed; garden-facing wall straight behind fence line.","fenceEndPaving":[[-0.75,-22.65],[3.85,-22.65],[3.85,-23.115],[-0.79,-23.385],[-0.75,-22.65]],"lawnCorrection":"Owner third photograph: uninterrupted green lawn to rear fence-end stones. No central path, bark bed or broad paved forecourt in main lawn. Beds retained behind brick buildings in service corner."};
 function buildRearGardenDetails(){
  const old=current,g=group('Grey garden garage');current=g;
- g.userData={isGardenStructure:true,structureType:'garage',footprintPolygon:OWNER_EXTERIOR.garageModel,source:'Owner-corrected garage: straight face behind garden fence; map-derived forward section removed',heightEstimate:true};
- polygon('Garage floor slab',OWNER_EXTERIOR.garageModel,'#596165',-.07,.1);
- const p=OWNER_EXTERIOR.garageModel.slice(0,-1);
+ g.userData={isGardenStructure:true,structureType:'garage',footprintPolygon:exterior.garageModel,source:'Owner-corrected garage: straight face behind garden fence; map-derived forward section removed',heightEstimate:true};
+ polygon('Garage floor slab',exterior.garageModel,'#596165',-.07,.1);
+ const p=exterior.garageModel.slice(0,-1);
  for(let i=0;i<p.length;i++){
   const a=p[i],b=p[(i+1)%p.length];
   const n=i===0?'Garage garden window wall':i===3?'Garage drive wall':'Garage wall '+i;
@@ -204,18 +220,18 @@ function buildRearGardenDetails(){
   const w=wall(n,a,b,.14,'#4a5355',holes,2.1);w.traverse(o=>{if(o.isMesh&&o.name===n+' masonry'){o.geometry.computeBoundingBox();const q=o.geometry.boundingBox;o.material=greyMasonryMaterial(q.max.x-q.min.x,q.max.y-q.min.y);}});
   if(i===3){const door=group('Garage vehicle door',w);door.position.x=1.5;box('Garage sectional door',0,0,2.4,.07,2,'#303b3b',1,door,0);for(let y=.15;y<2;y+=.22)box('Garage door panel seam',0,.045,2.4,.008,.012,'#1f2929',y,door,0);}
  }
- const roof=group('Garage flat roof');exteriorRoofParts.push(roof);polygon('Garage roof cap',OWNER_EXTERIOR.garageModel,'#3f494b',2.1,.1,roof);
- current=old;label('Garage · behind fence',6.15,-26.6);
+ const roof=group('Garage flat roof');exteriorRoofParts.push(roof);polygon('Garage roof cap',exterior.garageModel,'#3f494b',2.1,.1,roof);
+ current=old;label('Garage',6.15,-26.6);
  // Drive lies beside the garage inside its mapped companion parcel.
- polygon('Garage drive and apron',SURVEY_SITE.garageParcel,'#9c9d8c',-.08,.1);
+ polygon('Garage drive and apron',exterior.garageParcel,'#9c9d8c',-.08,.1);
  for(let z=-27.8;z<-23.6;z+=.42)for(let x=-.65;x<3.25;x+=.42)box('Drive paving joint',x,z,.4,.009,.008,'#777f73',.028,current,0);
- box('Veldstraat pavement',-1.32,-25.6,1.2,6,.06,'#999c8e',-.02);
- box('Veldstraat context',-3.05,-25.6,2.25,6,.08,'#777e76',-.07);
+ box('Street pavement',-1.32,-25.6,1.2,6,.06,'#999c8e',-.02);
+ box('Street context',-3.05,-25.6,2.25,6,.08,'#777e76',-.07);
  for(let z=-28.45;z<-22.7;z+=.22)box('Street cobble joint',-3.05,z,2.2,.012,.008,'#5d655e',-.023,current,0);
  // Owner photographs show the gap at the end of the fence, beside the garage.
  const ga=[2.93,-23.168],gb=[3.831,-23.115];
  polygon('Pedestrian passage to garage drive',[[2.82,-22.5],[3.75,-22.5],[3.75,-24.7],[2.82,-24.7]],'#a7aa99',-.006,.035);
- label('Fence gap → garage drive',3.35,-23.45);label('Veldstraat access',.7,-26.2);
+ label('Drive',1.25,-24.95);
  const passage=group('Fence opening to garage drive');passage.userData={clearWidth:.9,endpoints:[ga,gb],confirmedByOwner:true};
  outdoorDim('Gap ~0.9 m',ga,gb,.35);
 }
@@ -315,18 +331,18 @@ function buildRearServiceCorner(buildingEnd,garageEnd){
 }
 
 function buildPhotoGarden(){
- const old=current,site=group('Garden and garage - aerial and GRB registration');current=site;
- site.userData={source:'Owner photographs, Google aerial, GRB WFS EPSG:31370',registration:SURVEY_SITE.origin,estimate:true,gardenDepth:14.0,rearBuildingGap:3.64,fenceGap:.9};
+ const old=current,site=group('Garden and garage');current=site;gardenGroup=site;
+ site.userData={estimate:true,gardenDepth:14.0,rearBuildingGap:3.64,fenceGap:.9};
  const garden=[[-.335,-9.42],[7.477,-9.42],[8.678,-22.832],[7.141,-22.922],[3.831,-23.115],[-.79,-23.385]];
  polygon('Garden ground',garden,'#758065',-.16,.12);
  polygon('Main rear patio paving',[[0,-9.42],[4.96,-9.42],[4.4,-11.45],[.05,-11.45]],'#a5a79a',-.045,.06);
  for(let x=.15;x<4.4;x+=.3)box('Patio tile grout',x,-10.42,.008,2.03,.005,'#737a72',.018,current,0);for(let z=-11.4;z<-9.4;z+=.3)box('Patio tile grout',2.25,z,4.3,.008,.005,'#737a72',.018,current,0);
- polygon('Main garden lawn',OWNER_EXTERIOR.lawnPolygon,'#5e804b',-.042,.06);
- const paved=polygon('Path beside outbuilding',OWNER_EXTERIOR.pathPolygon,'#727f78',-.025,.065);paved.userData={width:.865,continuous:true,ownerConfirmed:true,footprintPolygon:OWNER_EXTERIOR.pathPolygon};
+ polygon('Main garden lawn',exterior.lawnPolygon,'#5e804b',-.042,.06);
+ const paved=polygon('Path beside outbuilding',exterior.pathPolygon,'#727f78',-.025,.065);paved.userData={width:.865,continuous:true,ownerConfirmed:true,footprintPolygon:exterior.pathPolygon};
  for(let z=-11.95;z>-17.6;z-=.62){const x=4.286+(-z-11.75)*.439/5.9;beam('Building-side paving joint',[x-.93,.044,z-.065],[x-.09,.044,z],.012,'#53645b');}
  beam('Paving edge beside lawn',[3.316,.046,-11.52],[3.778,.046,-17.72],.025,'#b2b8aa');
  // The main lawn continues to the fence; paving is only along its edges.
- const rearStones=polygon('Paved stones at rear fence',OWNER_EXTERIOR.fenceEndPaving,'#9ba491',-.025,.065);rearStones.userData={footprintPolygon:OWNER_EXTERIOR.fenceEndPaving,ownerConfirmed:true};
+ const rearStones=polygon('Paved stones at rear fence',exterior.fenceEndPaving,'#9ba491',-.025,.065);rearStones.userData={footprintPolygon:exterior.fenceEndPaving,ownerConfirmed:true};
  for(let x=-.55;x<3.75;x+=.31)beam('Fence-end paving joint',[x,.044,-22.66],[x,.044,-23.08],.012,'#6f7b6a');
  for(const [x,z] of [[1.28,-13.5],[1.28,-14.42]])box('Lawn service cover',x,z,.52,.52,.04,'#6d7669',.022);
  // Boundary splays outward towards the rear; the rear fence stops at the gap.
@@ -350,7 +366,7 @@ function buildPhotoGarden(){
  const screen=box('Patio side mesh screen',3.05,-10.53,.018,1.57,1.23,'#70675e',1.65,shade,0);screen.material=mat('#70675e',{transparent:true,opacity:.38,roughness:1});screen.castShadow=false;
  for(const [x,z] of [[3.3,-10.2],[3.3,-10.85]]){box('Patio waste bin',x,z,.4,.43,.69,'#59635c',.35);box('Waste bin lid',x,z,.43,.45,.045,C.metal,.72);}
  box('Kitchen doormat',4.55,-9.75,.56,.35,.015,'#9d8050',.034);box('Patio service hatch',4.05,-10.42,.38,.38,.015,'#665e4d',.03);
- buildRearGardenDetails();label('Larger brick building',6.2,-14.6);label('Smaller brick building',6.65,-18.5);label('Lawn',2.2,-14.3);
+ buildRearGardenDetails();label('Outbuilding',6.2,-14.6);label('Store',6.65,-18.5);label('Lawn',1.6,-14.3);
  outdoorDim('Rear gap ~3.6 m',[6.0,-19.71],[6,-23.35],.2);outdoorDim('Garden ~14 m deep',[-.95,-9.42],[-.95,-23.385],.2);
  current=old;
 }
@@ -370,7 +386,7 @@ function annexFixtures(){
 }
 
 function ground(){level('ground','Ground floor');slab([[5.6,-3.28],[7.15,-3.28],[7.15,-5.85],[5.6,-5.85]]);extWalls();roomfloor('Living room',[[1.44,-.23],[4.58,-.23],[4.58,-5.04],[.23,-5.04],[.23,-1.8]],'#a5a49a');roomfloor('Dining room',[[.23,-5.04],[4.03,-5.04],[4.03,-9.28],[.23,-9.28]],'#a5a49a');
- roomfloor('Hall',[[4.73,-.23],[7.19,-.23],[7.19,-5.88],[4.73,-5.88]],C.tile);roomfloor('Kitchen',[[4.2,-6.1],[7.19,-6.1],[7.19,-9.28],[4.2,-9.28]],C.tile);
+ roomfloor('Hall',[[4.73,-.23],[7.19,-.23],[7.19,-5.88],[4.73,-5.88]],C.tile,[[[5.6,-3.28],[7.15,-3.28],[7.15,-5.85],[5.6,-5.85]]]);roomfloor('Kitchen',[[4.2,-6.1],[7.19,-6.1],[7.19,-9.28],[4.2,-9.28]],C.tile);
  wall('Rear dining wall',[.1,-9.3],[4.1,-9.3],.24,C.cream,[{start:.95,width:1.9,type:'open'}]);wall('Rear kitchen wall',[4.1,-9.3],[7.32,-9.3],.24,C.cream,[{start:.1,width:.8,type:'glassdoor'}]);wall('Living room to hall',[4.65,-5.04],[4.65,-.1],.17,C.blue,[{start:.62,width:.88,type:'door'}]);wall('Closed hall dining partition',[4.1,-5.04],[4.65,-5.04],.17,C.blue);wall('Dining kitchen partition',[4.1,-9.3],[4.1,-5.04],.16,C.blue,[{start:.32,width:.84,type:'door'}]);wall('Kitchen hall partition',[4.1,-5.94],[7.32,-5.94],.17,'#a7aaa3',[{start:.7,width:.9,type:'door'}]);
  // Broad curved arch, faithfully preserving the two connected rooms.
  wall('Arch left pier',[.1,-5.04],[.86,-5.04],.22,C.cream);wall('Arch right pier',[3.84,-5.04],[4.12,-5.04],.22,C.cream);
@@ -380,16 +396,29 @@ function ground(){level('ground','Ground floor');slab([[5.6,-3.28],[7.15,-3.28],
  // Rear lounge used as dining-room label in source.
  rug('Diamond lounge rug',2.13,-7.05,2.7,2.85,C.rug,true);sofa('Grey corner sofa',3.5,-6.97,2.55,.85,'#a5aaa5',-Math.PI/2,true);cabinet('TV console',.56,-5.83,1.55,.42,.43,C.white,Math.PI/2);let tv=box('Living television',.61,-5.83,.05,1.28,.74,C.dark,1.05);box('Chimney breast',.34,-7.22,.55,.86,2.68,C.cream,1.34);box('Pellet stove',.78,-7.22,.46,.52,.91,'#793b39',.46);box('Stove glass',1.02,-7.22,.015,.33,.46,C.dark,.47);const gd=desk('Garden desk',.56,-8.61,1.18,.5,'#65716f',Math.PI/2);gd.remove(gd.getObjectByName('Monitor'),gd.getObjectByName('Monitor stand'));box('Papers on garden desk',.56,-8.61,.21,.3,.008,C.white,.775);chair('Garden office chair',1.15,-8.61,Math.PI/2,C.white,true);
  // Kitchen: pantry across from appliance run, no island.
- for(let i=0;i<4;i++)cabinet('Green pantry module',4.47,-7.96+i*.5,.49,.55,2.12,C.green,Math.PI/2);
- for(let i=0;i<3;i++)cabinet('Kitchen base drawer unit',6.9,-8.75+i*.37,.36,.59,.86,C.grey,-Math.PI/2);
- box('Right black countertop',6.9,-8.39,.65,1.2,.045,C.dark,.9);box('Induction hob',6.88,-8.28,.52,.62,.015,'#101b1c',.932);for(let i=0;i<3;i++)cabinet('Kitchen wall cabinet',6.96,-8.75+i*.37,.36,.38,.84,'#bbbdb6',-Math.PI/2).position.y=1.57;
+ for(let i=0;i<4;i++)cabinet('Green pantry module',4.47,-7.88+i*.5,.49,.55,2.12,C.green,Math.PI/2);
+ const {left,sinkStart,corner,right,rear,front,end}=kitchen;
+ const midZ=(rear+front)/2,depth=front-rear,runWidth=right-corner;
+ const sinkX=(sinkStart+corner)/2,runX=(corner+right)/2;
+ box('Dishwasher',(left+sinkStart)/2,midZ,sinkStart-left,depth,.86,C.grey,.43);
+ cabinet('Sink base',sinkX,midZ,corner-sinkStart,depth,.86,C.grey);
+ box('Kitchen corner',runX,midZ,runWidth,depth,.86,C.grey);
+ box('Rear black countertop',(left+right)/2,midZ,right-left,depth,.045,C.dark,.90);
+ box('Stainless sink rim',sinkX,-8.835,.54,.4,.018,C.metal,.932);
+ box('Sink bowl',sinkX,-8.835,.43,.31,.02,'#54625e',.943);
+ cyl('Kitchen tap',sinkX,-9.10,.025,.26,C.metal,1.06);
+ for(let i=0;i<3;i++){
+   const width=(end-front)/3,z=front+(i+.5)*width;
+   cabinet('Kitchen base drawer unit',runX,z,width-.006,runWidth,.86,C.grey,-Math.PI/2);
+   cabinet('Kitchen wall cabinet',right-.19,z,width-.006,.38,.84,'#bbbdb6',-Math.PI/2).position.y=1.57;
+ }
+ box('Right black countertop',runX,(front+end)/2,runWidth,end-front,.045,C.dark,.90);
+ box('Induction hob',runX,(front+end)/2,.52,.62,.015,'#101b1c',.932);
  cabinet('Oven microwave tall housing',6.91,-7.225,1.15,.6,2.45,C.grey,-Math.PI/2);for(let z of [-7.505,-6.93]){box('Built in appliance face',6.585,z,.035,.51,.48,'#171e20',1.22);box('Appliance handle',6.558,z,.03,.38,.025,C.metal,1.4)}kitchenFridge();
-
- cabinet('Sink base',6.41,-8.97,1.1,.6,.86,C.grey);box('Rear black countertop',6.4,-8.97,1.16,.65,.045,C.dark,.91);box('Stainless sink rim',6.32,-8.97,.54,.4,.018,C.metal,.942);box('Sink bowl',6.32,-8.97,.43,.31,.02,'#54625e',.953);cyl('Kitchen tap',6.32,-9.16,.025,.26,C.metal,1.06);box('Dishwasher',5.81,-8.97,.53,.6,.86,C.grey,.43);
  for(let x=4.23;x<7.14;x+=.48)box('Kitchen tile joint',x,-7.7,.008,3.12,.003,'#727b78',.033, current,0);for(let z=-9.2;z<-6.1;z+=.48)box('Kitchen tile joint',5.7,z,2.9,.008,.003,'#727b78',.033,current,0);
  groundStair();hallDetails();cabinet('Entrance shoe cupboard',4.91,-1.05,.85,.3,1.03,C.white,Math.PI/2);radiator('Hall radiator',7.15,-1.42,.85,-Math.PI/2);
  // WC / storage extension, one undivided room.
- box('Annex slab',6.23,-10.41,2.32,1.98,.2,'#535b58',-.1);wall('Annex rear',[5.1,-11.35],[7.32,-11.35],.22);wall('Annex right',[7.32,-11.35],[7.32,-9.42],.22);wall('Annex left',[5.1,-11.35],[5.1,-9.42],.2,C.wall,[{start:.2,width:.7,type:'door'},{start:1.04,width:.7,type:'door'}]);toilet(6.94,-10.86,-Math.PI/2);annexFixtures();rearGardenDoors();garden();label('Living room · dining table',2.3,-3.75);label('Dining room · lounge',2.08,-6.16);label('Kitchen',5.7,-7.6);label('Entrance hall',5.85,-1.7);label('WC / storage',6.25,-10.1);
+ box('Annex slab',6.23,-10.41,2.32,1.98,.2,'#535b58',-.1);wall('Annex rear',[5.1,-11.35],[7.32,-11.35],.22);wall('Annex right',[7.32,-11.35],[7.32,-9.42],.22);wall('Annex left',[5.1,-11.35],[5.1,-9.42],.2,C.wall,[{start:.2,width:.7,type:'door'},{start:1.04,width:.7,type:'door'}]);toilet(6.94,-10.86,-Math.PI/2);annexFixtures();rearGardenDoors();garden();label('Dining',2.25,-3.95);label('Lounge',2.08,-6.16);label('Kitchen',5.7,-7.6);label('Hall',5.85,-1.7);label('Utility / WC',6.25,-10.35);
 }
 function toilet(x,z,rot=0){const g=group('Wall hung toilet');g.position.set(x,0,z);g.rotation.y=rot;box('Cistern box',0,-.22,.65,.22,1.13,'#68716f',.565,g);const bowl=mesh(new THREE.SphereGeometry(.26,20,12),C.white,0,.43,.06,'Toilet bowl',g);bowl.scale.set(1,.56,1.35);box('Toilet seat',0,.05,.48,.61,.04,C.white,.53,g,.08)}
 function first(){level('first','First floor');slab([[5.4,-3.28],[7.15,-3.28],[7.15,-5.86],[5.4,-5.86]]);extWalls(true);roomfloor('Bedroom',[[.23,-5.12],[4.12,-5.12],[4.12,-9.28],[.23,-9.28]],'#a9a89c');roomfloor('Blue room',[[4.29,-6.04],[7.17,-6.04],[7.17,-9.28],[4.29,-9.28]],'#a9a89c');roomfloor('Red room',[[1.44,-.23],[4.58,-.23],[4.58,-5.03],[.23,-5.03],[.23,-1.8]],'#b4afa0');
@@ -407,37 +436,462 @@ function bathDetails(){let x=6.04,z=-.62;box('Bath rim left',x-1.08,z,.1,.75,.08
  toilet(6.91,-1.63,-Math.PI/2);cabinet('Floating bathroom vanity',4.99,-1.51,.6,.45,.55,'#3e413c',Math.PI/2).position.y=.2;box('Vanity basin',4.99,-1.51,.5,.6,.08,C.white,.84);box('Vanity mirror',4.8,-1.51,.03,.58,.7,'#a1b6b8',1.47);box('Shower tray',6.73,-2.6,.86,.86,.07,'#414d4a',.045);const glass=box('Shower glass',6.28,-2.58,.028,.88,1.95,'#a6bdbe',1.02);glass.material=mat('#a6bdbe',{transparent:true,opacity:.28,roughness:.12,metalness:.1});cyl('Shower riser',7.13,-2.73,.025,1.52,C.metal,1.13);box('Shower head',7,-2.73,.24,.24,.025,C.metal,1.92);rug('Turquoise bathmat',5.65,-1.55,.6,.8,'#4b9894');for(let y=.84;y<1.9;y+=.14)beam('Towel radiator',[7.18,y,-.95],[7.18,y,-1.4],.028,C.white);}
 function attic(){level('attic','Attic / loft');slab([[4.65,-3.08],[7.2,-3.08],[7.2,-5.88],[4.65,-5.88]]);roomfloor('Attic grey timber',outline,'#a8aaa1',[[[4.65,-3.08],[7.2,-3.08],[7.2,-5.88],[4.65,-5.88]]]);wall('Rear attic knee wall',[.14,-9.3],[7.28,-9.3],.22,C.white);wall('Right attic knee wall',[7.28,-9.3],[7.28,-.14],.2,C.white);wall('Front attic knee wall',[1.45,-.14],[7.28,-.14],.2,C.white);wall('Angled attic knee wall',[.14,-1.82],[1.45,-.14],.2,C.white);wall('Left attic knee wall',[.14,-1.82],[.14,-9.3],.2,C.white);
  // Open loft with enclosed stairwell; sliding door is at the desk end.
- wall('Attic stair left',[4.66,-5.88],[4.66,-3.08],.16,C.white);wall('Attic stair front',[4.66,-3.08],[7.28,-3.08],.16,C.white);wall('Attic stair rear',[4.66,-5.88],[7.28,-5.88],.16,C.white,[{start:1.55,width:.85,type:'door'}]);const preview=levels.first.getObjectByName('First floor stair to attic - top at desk end').clone(true);preview.name='Descending attic stair preview';preview.position.y=-3.1;preview.userData={previewOnly:true};current.add(preview);atticPreviews.push(preview);let sliding=box('White sliding door',5.65,-6,.92,.055,2.1,C.white,1.05);upper.push(sliding);beam('Sliding track',[5.15,2.23,-6.04],[7.1,2.23,-6.04],.06,C.wood);
+ wall('Attic stair left',[4.66,-5.88],[4.66,-3.08],.16,C.white);wall('Attic stair front',[4.66,-3.08],[7.28,-3.08],.16,C.white);wall('Attic stair rear',[4.66,-5.88],[7.28,-5.88],.16,C.white,[{start:1.55,width:.85,type:'open'}]);const preview=levels.first.getObjectByName('First floor stair to attic - top at desk end').clone(true);preview.name='Descending attic stair preview';preview.position.y=-3.1;preview.userData={previewOnly:true};current.add(preview);atticPreviews.push(preview);let sliding=box('White sliding door',5.65,-6,.92,.055,2.1,C.white,1.05);upper.push(sliding);beam('Sliding track',[5.15,2.23,-6.04],[7.1,2.23,-6.04],.06,C.wood);
  bed('Attic white bed',2.28,-7.65,1.55,2.08,0,C.white,'#404e62');cabinet('Attic bedside drawers',3.29,-8.42,.46,.4,.55,C.white);cabinet('Low TV bench',1.06,-6.24,1.3,.4,.35,C.dark,Math.PI/2);box('Attic television',1.15,-6.24,.04,1.16,.69,C.dark,.83);shelf('Low white bookcase',1.1,-4.83,.85,1.05,C.white,Math.PI/2);cabinet('Attic cube shelf',3.22,-1.4,.78,.39,.78,C.white);cabinet('Attic front low cupboard',5,-1.34,1.4,.42,1.05,C.white);cabinet('Attic chest',6.42,-1.34,.78,.44,1.1,C.white);desk('Attic desk',6.38,-7.39,1.4,.7,C.white,-Math.PI/2);chair('Attic desk chair',5.48,-7.39,-Math.PI/2,'#687079',true);radiator('Attic panel heater',1.1,-7.11,.75,Math.PI/2);
  const base=polygon('White truss boxed plinth',[[3.15,-4.6],[3.35,-4.87],[4.22,-4.87],[4.38,-4.6],[4.22,-4.34],[3.35,-4.34]],C.white,.03,.45);beam('White truss vertical',[3.42,.48,-4.6],[3.42,2.92,-4.6],.14,C.white);beam('White truss diagonal',[4.12,.48,-4.6],[5.25,2.92,-4.6],.16,C.white);
  for(let xx of [1.52,5.95]){beam('Dark exposed purlin',[xx,1.35,-.7],[xx,1.35,-8.8],.18,C.darkwood);for(let zz of [-2.3,-6.9])beam('Dark exposed rafter',[xx,1.35,zz],[3.74,3.05,zz],.13,C.darkwood)}
  const rg=group('Cutaway sloping roof sections');roofParts.push(rg);for(let left of [true,false]){let a=left?.18:7.25,b=left?1.3:6.1;const pts=left?[[.18,1.02,-9.2],[1.3,1.8,-9.2],[1.3,1.8,-.52],[.18,1.02,-1.92]]:[[6.1,1.8,-9.2],[7.25,1.02,-9.2],[7.25,1.02,-.3],[6.1,1.8,-.3]];const gg=new THREE.BufferGeometry();gg.setAttribute('position',new THREE.Float32BufferAttribute(pts.flat(),3));gg.setIndex([0,1,2,0,2,3]);gg.computeVertexNormals();const panel=mesh(gg,'#e2e2d8',0,0,0,'Short white roof slope',rg,{side:THREE.DoubleSide});if(left)for(let zz of [-7.6,-2.45]){let win=box('Wood roof window frame',(a+b)/2,zz,.9,.8,.07,C.wood,1.54,rg);win.rotation.z=left?.59:-.59;let pane=box('Roof window glass',(a+b)/2,zz,.72,.63,.04,'#7fadb7',1.61,rg);pane.rotation.z=left?.59:-.59}}
- label('Open attic / bedroom',2.6,-5.7);label('Desk',6.16,-8.49);
+ label('Loft',2.6,-5.7);label('Desk',6.16,-8.49);
 }
 function basement(){level('basement','Basement - excavated strip only');polygon('Basement excavated slab',[[4.1,-.1],[7.44,-.1],[7.44,-9.42],[4.1,-9.42]],'#737972',-.2,.2);wall('Cellar left',[4.14,-9.33],[4.14,-.14],.28,'#83887f');wall('Cellar right',[7.32,-9.33],[7.32,-.14],.28,'#83887f');wall('Cellar rear',[4.14,-9.33],[7.32,-9.33],.28,'#83887f');wall('Cellar front',[4.14,-.14],[7.32,-.14],.28,'#83887f');wall('Cellar open doorway',[4.14,-6.15],[7.32,-6.15],.2,'#83887f',[{start:.65,width:.86,type:'open'}]);
- for(let i=0;i<13;i++)box('Cellar stair tread '+i,6.82,-2.26-i*.23,.78,.235,.12+i*.17,C.tile,(.12+i*.17)/2);label('Storage under kitchen',5.7,-7.76);label('Technical / storage',5.55,-4.9);shelf('Cellar storage shelf',4.5,-8.18,1.55,1.65,'#777c71',Math.PI/2);cyl('Indicative technical tank',4.8,-5.35,.23,1.25,'#afbbb5',.63);}
+ for(let i=0;i<13;i++)box('Cellar stair tread '+i,6.82,-2.26-i*.23,.78,.235,.12+i*.17,C.tile,(.12+i*.17)/2);label('Storage',5.7,-7.76);label('Utilities',5.55,-4.9);shelf('Cellar storage shelf',4.5,-8.18,1.55,1.65,'#777c71',Math.PI/2);cyl('Indicative technical tank',4.8,-5.35,.23,1.25,'#afbbb5',.63);}
 // Build all geometry. Every level remains an independent named group in GLB.
 ground();first();bathDetails();attic();basement();
-const info={ground:['Ground floor','Kitchen, two connected reception rooms, entrance hall and rear WC / storage.'],first:['First floor','Main bedroom, red room, blue room, bathroom and rear terrace.'],attic:['Attic','Open loft, white truss, exposed dark beams and enclosed stair. Roof form is estimated.'],basement:['Basement','Only the right-hand strip is excavated. Remaining footprint has no cellar.'],garden:['Garden structures','Green lawn runs to the rear fence-end paving, with a paved path beside the brick buildings. Garage and drive remain behind the fence, reached through its gap.'],all:['All four levels','Exploded view: basement below ground floor, first floor and attic.']};
-function view(id,reset=true){const wasGarden=currentView==='garden';currentView=id;setExteriorRoofs(id==='garden');document.querySelector('#exterior-roofs').checked=id==='garden';if(id==='garden'||wasGarden){wallMode(id==='garden');document.querySelector('#fullwalls').checked=id==='garden';}atticPreviews.forEach(g=>g.visible=id==='attic');for(const [k,g] of Object.entries(levels)){g.visible=id==='all'||id===k||(id==='garden'&&k==='ground');g.position.y=id==='all'?{basement:-4.3,ground:0,first:4.3,attic:8.6}[k]:0}document.querySelectorAll('[data-floor]').forEach(b=>b.classList.toggle('active',b.dataset.floor===id));document.querySelector('#floor-title').textContent=info[id][0];document.querySelector('#floor-info').textContent=info[id][1];if(reset)resetCamera();}
-let currentView='ground';
-function resetCamera(){const all=currentView==='all',gardenView=currentView==='garden',groundView=currentView==='ground';const target=new THREE.Vector3(gardenView?3.8:3.7,all?2.5:.6,gardenView?-19:groundView?-12:all?-11:-4.9);controls.target.copy(target);camera.position.copy(target).add(gardenView?new THREE.Vector3(-10,16,13):new THREE.Vector3(-12,all?16:14,17));let aspect=innerWidth/innerHeight,span=Math.max(all?38:gardenView?24:groundView?31:14.5,(all?20:gardenView?17:groundView?20:12.5)/aspect);if(innerWidth<800){span*=1.12;camera.position.add(new THREE.Vector3(0,-1,0));}camera.left=-span*aspect/2;camera.right=span*aspect/2;camera.top=span/2;camera.bottom=-span/2;camera.zoom=1;camera.updateProjectionMatrix();controls.update();}
 
-function wallMode(full){upper.forEach(g=>g.visible=full);}
-wallMode(false);roofParts.forEach(g=>g.visible=false);setOutdoorDimensions(false);setExteriorRoofs(false);view('ground');
-document.querySelectorAll('[data-floor]').forEach(b=>b.addEventListener('click',()=>view(b.dataset.floor)));
-document.querySelector('#fullwalls').onchange=e=>wallMode(e.target.checked);
-document.querySelector('#roof').onchange=e=>roofParts.forEach(g=>g.visible=e.target.checked);
-document.querySelector('#labels').onchange=e=>nameSprites.forEach(g=>{if(!g.userData.dimension)g.visible=e.target.checked});
-document.querySelector('#dimensions').onchange=e=>setOutdoorDimensions(e.target.checked);
-document.querySelector('#exterior-roofs').onchange=e=>setExteriorRoofs(e.target.checked);
-document.querySelector('#gardendoors').onchange=e=>setGardenDoors(e.target.checked);
-document.querySelector('#reset').onclick=resetCamera;
-function download(data,name,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
-async function exportGLB(){const states=Object.entries(levels).map(([k,g])=>[k,g.visible,g.position.y]);const spriteVis=nameSprites.map(s=>s.visible),upperVis=upper.map(s=>s.visible),previewVis=atticPreviews.map(s=>s.visible),dimVis=dimensionParts.map(s=>s.visible),extRoofVis=exteriorRoofParts.map(s=>s.visible);exteriorRoofParts.forEach(s=>s.visible=true);dimensionParts.forEach(s=>s.visible=false);atticPreviews.forEach(s=>s.visible=false);nameSprites.forEach(s=>s.visible=false);upper.forEach(s=>s.visible=true);Object.entries(levels).forEach(([k,g])=>{g.visible=true;g.position.y={basement:-3.1,ground:0,first:3.1,attic:6.2}[k]});root.updateMatrixWorld(true);try{const data=await new GLTFExporter().parseAsync(root,{binary:true,onlyVisible:true});return data}finally{states.forEach(([k,v,y])=>{levels[k].visible=v;levels[k].position.y=y});nameSprites.forEach((s,i)=>s.visible=spriteVis[i]);upper.forEach((s,i)=>s.visible=upperVis[i]);atticPreviews.forEach((s,i)=>s.visible=previewVis[i]);dimensionParts.forEach((s,i)=>s.visible=dimVis[i]);exteriorRoofParts.forEach((s,i)=>s.visible=extRoofVis[i])}}
-document.querySelector('#glb').onclick=async()=>{document.querySelector('#status').textContent='Exporting…';download(await exportGLB(),'house-model.glb','model/gltf-binary');document.querySelector('#status').textContent='3D model saved'};
-document.querySelector('#png').onclick=()=>{renderer.render(scene,camera);const a=document.createElement('a');a.href=renderer.domElement.toDataURL('image/png');a.download='house-'+currentView+'.png';a.click()};
-addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);resetCamera()});
-document.querySelector('#status').textContent='Four levels · metres · approximate';
-window.houseModel={scene,root,levels,view,renderer,camera,controls,exportGLB,wallMode,setGardenDoors,setOutdoorDimensions,setExteriorRoofs,stats:()=>({meshes:(()=>{let n=0;root.traverse(o=>{if(o.isMesh)n++});return n})(),levels:Object.keys(levels)})};
-renderer.setAnimationLoop(()=>{controls.update();renderer.render(scene,camera)});
+const descriptions = {
+  ground: ['Ground floor', 'The dining space opens through a timber arch to the lounge and garden doors.'],
+  first: ['First floor', 'Three bedrooms, a bathroom and the small rear terrace.'],
+  attic: ['Attic', 'Open loft with a desk beside the top landing. Roof slopes and headroom are approximate.'],
+  basement: ['Basement', 'Only the strip beneath the hall and kitchen is excavated.'],
+  garden: ['Garden', 'The patio, lawn and two outbuildings lead to the garage beyond the fence.'],
+  all: ['All levels', 'An exploded 3D view of the house and garden. The gaps between floors are exaggerated.'],
+};
+const moveFurniture = createLayoutSwitch(levels);
+const $all = selector => [...document.querySelectorAll(selector)];
+const layer = id => $('#' + id).checked;
+const setPressed = (id, on) => $('#' + id).setAttribute('aria-pressed', String(on));
+const overlay = $('#annotations');
+const ctx = overlay.getContext('2d');
+const viewSize = { width: 1, height: 1, ratio: 1 };
+let currentView = 'ground', plan = false, proposed = false;
+let measuring = false, points = [], press = null;
+let frame = null, exporting = false;
+const planEdges = [];
+const overhead = [];
+root.traverse(o => {
+  // Draw the cut line at the base of each wall. Window sills stay lighter.
+  const wall = o.isMesh && o.name.endsWith(' masonry') && o.position.y <= .55;
+  const step = o.isMesh && /tread \d+$/i.test(o.name);
+  if (wall || step) {
+    o.geometry.computeBoundingBox();
+    const {min, max} = o.geometry.boundingBox;
+    // Winders are polygons, so keep their angled edges.
+    const corners = o.geometry.parameters?.shapes?.getPoints?.()
+      .map(p => [p.x,-p.y]) || [[min.x,min.z],[max.x,min.z],[max.x,max.z],[min.x,max.z]];
+    planEdges.push({o, corners, wall, sill: wall && max.y - min.y < 1});
+  }
+  if (['Dark wood arch', 'Kitchen wall cabinet', 'White truss diagonal',
+       'Dark exposed purlin', 'Dark exposed rafter', 'Sliding track',
+       'Garden door lintel', 'Frame lintel', 'Coat niche top shelf'].includes(o.name)) overhead.push(o);
+});
+
+function describeLayout() {
+  setPressed('original', !proposed);
+  setPressed('proposed', proposed);
+  $('#layouts').hidden = !['ground', 'attic', 'all'].includes(currentView);
+  const notes = {
+    ground: 'Sofa 20 cm towards the arch. Table, chairs and rug 20 cm towards the radiator and 25 cm towards the arch.',
+    attic: 'Desk and chair 40 cm towards the rear wall, giving the stair landing more space.',
+    all: 'The ground-floor sofa, dining set and loft desk move together. GLB saves this layout.',
+  };
+  $('#layout-note').textContent = proposed ? (notes[currentView] || '') :
+    'Select Proposed to compare the furniture positions. Both layouts use the same walls.';
+}
+
+function setLayout(value) {
+  proposed = Boolean(value);
+  moveFurniture(proposed);
+  describeLayout();
+  points = [];
+  hint();
+  requestDraw();
+}
+
+function applyLayers() {
+  const outdoors = currentView === 'garden' || currentView === 'all';
+  const loft = currentView === 'attic' || currentView === 'all';
+  const rear = outdoors || currentView === 'ground';
+  for (const [id, show] of Object.entries({
+    fullwalls: !plan, roof: loft && !plan, gardendoors: rear,
+    'exterior-roofs': outdoors && !plan, dimensions: outdoors,
+  })) $('#' + id).parentElement.hidden = !show;
+  upper.forEach(g => g.visible = !plan && layer('fullwalls'));
+  overhead.forEach(g => g.visible = !plan);
+  roofParts.forEach(g => g.visible = loft && !plan && layer('roof'));
+  atticPreviews.forEach(g => g.visible = currentView === 'attic');
+  gardenGroup.visible = outdoors;
+  setExteriorRoofs(outdoors && !plan && layer('exterior-roofs'));
+  setGardenDoors(layer('gardendoors'));
+  outdoorLines(outdoors && layer('dimensions'));
+  requestDraw();
+}
+
+function view(id, reset = true) {
+  if (!Object.hasOwn(descriptions, id)) return;
+  if (id === 'all') plan = false;
+  const wasGarden = currentView === 'garden';
+  currentView = id;
+  if (wasGarden !== (id === 'garden')) {
+    $('#fullwalls').checked = id === 'garden';
+    $('#exterior-roofs').checked = id === 'garden';
+  }
+  for (const [key, g] of Object.entries(levels)) {
+    g.visible = id === 'all' || id === key || (id === 'garden' && key === 'ground');
+    g.position.y = id === 'all' ? { basement:-4.3, ground:0, first:4.3, attic:8.6 }[key] : 0;
+  }
+  for (const button of $all('[data-floor]')) {
+    const active = button.dataset.floor === id;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+  $('#floor-title').textContent = descriptions[id][0];
+  $('#floor-info').textContent = descriptions[id][1];
+  setPressed('orbit', !plan);
+  setPressed('plan', plan);
+  $('#measure').hidden = !plan;
+  setMeasuring(false);
+  describeLayout();
+  applyLayers();
+  if (reset) resetCamera();
+}
+
+function setPlan(value) {
+  plan = Boolean(value);
+  view(plan && currentView === 'all' ? 'ground' : currentView);
+}
+
+function resetCamera() {
+  const box = bounds[currentView];
+  const [x0, x1, z0, z1, y0, y1] = box;
+  // Flush any previous orbit inertia before locking a top-down view.
+  controls.enableDamping = false;
+  controls.update();
+  controls.enableRotate = !plan;
+  controls.mouseButtons.LEFT = plan ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+  controls.touches.ONE = plan ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+  controls.minAzimuthAngle = plan ? 0 : -Infinity;
+  controls.maxAzimuthAngle = plan ? 0 : Infinity;
+  controls.maxPolarAngle = plan ? 0 : Math.PI * .485;
+  controls.target.set((x0+x1)/2, (y0+y1)/2, (z0+z1)/2);
+  const offset = plan ? [0,45,0] : currentView === 'garden' ? [-11,31,25] :
+    currentView === 'all' ? [-29,29,39] : [-16,34,27];
+  camera.position.copy(controls.target).add(new THREE.Vector3(...offset));
+  camera.zoom = 1;
+  controls.update();
+  controls.enableDamping = true;
+  fitCamera();
+}
+
+function fitCamera() {
+  camera.updateMatrixWorld();
+  const axis = i => new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, i);
+  const aspect = viewSize.width / viewSize.height;
+  const span = fitSpan(bounds[currentView], axis(0), axis(1), aspect);
+  camera.left = -span*aspect/2;
+  camera.right = span*aspect/2;
+  camera.top = span/2;
+  camera.bottom = -span/2;
+  camera.updateProjectionMatrix();
+  requestDraw();
+}
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  const ratio = Math.min(devicePixelRatio || 1, 2);
+  Object.assign(viewSize, { width:w, height:h, ratio });
+  if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+  renderer.setSize(w, h, false);
+  overlay.width = renderer.domElement.width;
+  overlay.height = renderer.domElement.height;
+  fitCamera();
+}
+
+function zoom(factor) {
+  camera.zoom = Math.max(controls.minZoom, Math.min(controls.maxZoom, camera.zoom * factor));
+  camera.updateProjectionMatrix();
+  requestDraw();
+}
+
+function hint() {
+  $('#clear').hidden = !measuring || !points.length;
+  if (exporting) return;
+  const touch = matchMedia('(pointer:coarse)').matches;
+  const message = measuring
+    ? ['Pick a start point', 'Pick the end point', 'Pick a new start point'][points.length]
+    : plan ? (touch ? 'Drag to pan · Pinch to zoom' : 'Drag to pan · Scroll to zoom')
+    : touch ? 'Drag to orbit · Pinch to zoom' : 'Drag to orbit · Scroll to zoom · Right-drag to pan';
+  $('#status').textContent = points.length === 2 ? distanceText() + ' · ' + message : message;
+}
+
+function setMeasuring(active) {
+  measuring = active && plan;
+  points = [];
+  press = null;
+  stage.classList.toggle('measuring', measuring);
+  setPressed('measure', measuring);
+  hint();
+  requestDraw();
+}
+
+function distanceText() {
+  return '≈ ' + points[0].distanceTo(points[1]).toFixed(2) + ' m';
+}
+
+function pick(event) {
+  if (!measuring || !press || press.id !== event.pointerId) return;
+  const from = press;
+  press = null;
+  if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > 5) return;
+  const rect = overlay.getBoundingClientRect();
+  const x = (event.clientX - rect.left) / rect.width;
+  const y = (event.clientY - rect.top) / rect.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  camera.updateMatrixWorld();
+  const spot = new THREE.Vector3(x * 2 - 1, 1 - y * 2, 0).unproject(camera);
+  spot.y = 0;
+  if (points.length === 2) points = [];
+  points.push(spot);
+  hint();
+  requestDraw();
+}
+
+function screen(v) {
+  const p = v.clone().project(camera);
+  return [(1 + p.x) * viewSize.width / 2, (1 - p.y) * viewSize.height / 2];
+}
+
+function shown(object) {
+  for (let o = object; o; o = o.parent) if (!o.visible) return false;
+  return true;
+}
+
+function drawPlanLines() {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  for (const {o, corners, wall, sill} of planEdges) {
+    if (!shown(o)) continue;
+    ctx.beginPath();
+    for (const [i, [x,z]] of corners.entries()) {
+      const p = screen(new THREE.Vector3(x,0,z).applyMatrix4(o.matrixWorld));
+      if (i) ctx.lineTo(...p);
+      else ctx.moveTo(...p);
+    }
+    ctx.closePath();
+    if (wall) {
+      ctx.fillStyle = sill ? '#b7d4d7' : '#283834';
+      ctx.fill();
+    }
+    ctx.lineWidth = wall ? .9 : .8;
+    ctx.strokeStyle = wall ? '#e2e0cc' : 'rgba(248,230,200,.55)';
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawOverlay() {
+  const { width, height, ratio } = viewSize;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.font = '500 ' + (width < 550 ? 12 : 13) + 'px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const occupied = [];
+  function tag(label, x, y, accent = false, force = false) {
+    const w = Math.ceil(ctx.measureText(label).width) + 18, h = 26;
+    if (!force && (x < 0 || x > width || y < 0 || y > height)) return;
+    x = Math.max(w/2+2, Math.min(width-w/2-2, x));
+    y = Math.max(h/2+2, Math.min(height-h/2-2, y));
+    if (!force && occupied.some(r => Math.abs(r.x-x) < (r.w+w)/2+4 && Math.abs(r.y-y) < h+3)) return;
+    occupied.push({x,y,w});
+    ctx.fillStyle = accent ? '#e6c997' : 'rgba(11,28,27,.91)';
+    ctx.beginPath();
+    ctx.roundRect(x-w/2, y-h/2, w, h, 6);
+    ctx.fill();
+    ctx.fillStyle = accent ? '#152321' : '#f8f6ed';
+    ctx.fillText(label, x, y+.5);
+  }
+  if (plan) {
+    drawPlanLines();
+    const ppm = height * camera.zoom / (camera.top - camera.bottom);
+    const length = scaleLength(ppm);
+    const x = 16, y = height - 13, end = x + length*ppm;
+    ctx.fillStyle = ctx.strokeStyle = '#e6c997';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x,y-5); ctx.lineTo(x,y); ctx.lineTo(end,y); ctx.lineTo(end,y-5);
+    ctx.stroke();
+    ctx.fillText(length < 1 ? Math.round(length*100)+' cm' : length+' m', (x+end)/2, y-15);
+    occupied.push({x:(x+end)/2,y:y-10,w:end-x+10});
+  }
+  if (measuring && points.length) {
+    const dots = points.map(screen);
+    if (dots.length === 2) {
+      const [[a,b],[c,d]] = dots;
+      ctx.beginPath(); ctx.moveTo(a,b); ctx.lineTo(c,d);
+      ctx.strokeStyle = '#12201e'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.strokeStyle = '#ffdb91'; ctx.lineWidth = 2; ctx.stroke();
+      tag(distanceText(), (a+c)/2, (b+d)/2-21, true, true);
+    }
+    for (const [x,y] of dots) {
+      ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);
+      ctx.fillStyle='#ffdb91';ctx.fill();
+      ctx.strokeStyle='#12201e';ctx.lineWidth=2;ctx.stroke();
+    }
+    return;
+  }
+  const outdoors = currentView === 'garden' || currentView === 'all';
+  const dims = outdoors && layer('dimensions');
+  for (const anchor of anchors) {
+    const isGarden = anchor.parent === gardenGroup || anchor.parent.parent === gardenGroup;
+    if (!shown(anchor.parent) || (currentView === 'garden' && !isGarden)) continue;
+    if (anchor.dimension ? !dims : !layer('labels') || (dims && isGarden)) continue;
+    const pos = new THREE.Vector3(anchor.x, .2, anchor.z).applyMatrix4(anchor.parent.matrixWorld);
+    tag(anchor.text, ...screen(pos), anchor.dimension);
+  }
+}
+
+// OrbitControls emits changes while damping. Once it settles there is no
+// animation loop, which keeps embedded dashboards idle between interactions.
+function requestDraw() {
+  if (frame === null) frame = requestAnimationFrame(() => {
+    frame = null;
+    controls.update();
+    draw();
+  });
+}
+
+function draw() {
+  renderer.render(scene, camera);
+  drawOverlay();
+}
+
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+
+function saveImage() {
+  draw();
+  const result = document.createElement('canvas');
+  result.width = overlay.width;
+  result.height = overlay.height;
+  const context = result.getContext('2d');
+  context.drawImage(renderer.domElement, 0, 0);
+  context.drawImage(overlay, 0, 0);
+  const name = ['house', currentView, plan ? 'plan' : '3d', proposed ? 'proposed' : 'current'].join('-');
+  result.toBlob(blob => {
+    if (blob) download(blob, name+'.png');
+    else $('#status').textContent = 'Image export failed.';
+  });
+}
+
+// Export a snapshot so moving around during export cannot affect the file
+// or restore stale visibility state to the active viewer.
+async function exportGLB() {
+  const show = new Set([gardenGroup, ...upper, ...overhead, ...exteriorRoofParts]);
+  const hide = new Set([...atticPreviews, ...dimensionParts]);
+  function snapshot(object) {
+    const copy = object.clone(false);
+    if (show.has(object)) copy.visible = true;
+    if (hide.has(object)) copy.visible = false;
+    for (const child of object.children) copy.add(snapshot(child));
+    return copy;
+  }
+  const model = snapshot(root);
+  for (const level of model.children) {
+    level.visible = true;
+    level.position.y = {basement:-3.1, ground:0, first:3.1, attic:6.2}[level.userData.level];
+  }
+  model.updateMatrixWorld(true);
+  return new GLTFExporter().parseAsync(model, {binary:true, onlyVisible:true});
+}
+
+async function saveModel() {
+  if (exporting) return;
+  exporting = $('#glb').disabled = true;
+  $('#status').textContent = 'Preparing 3D model…';
+  const name = proposed ? 'house-proposed.glb' : 'house-current.glb';
+  try {
+    const data = await exportGLB();
+    download(new Blob([data], {type:'model/gltf-binary'}), name);
+    $('#status').textContent = '3D model saved';
+  } catch (error) {
+    console.error(error);
+    $('#status').textContent = 'Could not save the 3D model.';
+  } finally {
+    exporting = $('#glb').disabled = false;
+  }
+}
+
+function panel(open) {
+  $('#panel').classList.toggle('open', open);
+  $('#options').setAttribute('aria-expanded', String(open));
+  if (open) $('#close').focus();
+  else if ($('#panel').contains(document.activeElement)) $('#options').focus();
+}
+
+function setLayer(id, on) {
+  $('#' + id).checked = on;
+  applyLayers();
+}
+
+for (const button of $all('[data-floor]')) {
+  button.addEventListener('click', () => {
+    panel(false);
+    view(button.dataset.floor);
+  });
+}
+for (const input of $all('.layers input')) input.addEventListener('change', applyLayers);
+$('#orbit').onclick = () => setPlan(false);
+$('#plan').onclick = () => setPlan(true);
+$('#original').onclick = () => setLayout(false);
+$('#proposed').onclick = () => setLayout(true);
+$('#measure').onclick = () => setMeasuring(!measuring);
+$('#clear').onclick = () => setMeasuring(true);
+$('#reset').onclick = () => { setMeasuring(false); resetCamera(); };
+$('#zoom-in').onclick = () => zoom(1.25);
+$('#zoom-out').onclick = () => zoom(.8);
+$('#png').onclick = saveImage;
+$('#glb').onclick = saveModel;
+$('#options').onclick = () => panel(!$('#panel').classList.contains('open'));
+$('#close').onclick = () => panel(false);
+document.addEventListener('pointerdown', e => {
+  if ($('#panel').classList.contains('open') && !$('#panel').contains(e.target) && !$('#options').contains(e.target)) panel(false);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if ($('#panel').classList.contains('open')) panel(false);
+    else setMeasuring(false);
+  }
+});
+renderer.domElement.addEventListener('pointerdown', e => {
+  press = measuring && e.button === 0 && e.isPrimary
+    ? { id:e.pointerId, x:e.clientX, y:e.clientY } : null;
+});
+renderer.domElement.addEventListener('pointerup', pick);
+renderer.domElement.addEventListener('pointercancel', () => { press = null; });
+renderer.domElement.addEventListener('webglcontextrestored', requestDraw);
+controls.addEventListener('change', requestDraw);
+new ResizeObserver(resize).observe(stage);
+window.addEventListener('resize', resize);
+resize();
+view('ground');
+$('#fallback').hidden = true;
+window.houseModel = {
+  scene, root, levels, view, renderer, camera, controls, exportGLB, setPlan, setLayout,
+  wallMode: on => setLayer('fullwalls', on),
+  setGardenDoors: on => setLayer('gardendoors', on),
+  setOutdoorDimensions: on => setLayer('dimensions', on),
+  setExteriorRoofs: on => setLayer('exterior-roofs', on),
+  invalidate: requestDraw,
+  stats() {
+    let meshes = 0, visibleMeshes = 0;
+    root.traverse(o => { if (o.isMesh) meshes++; });
+    root.traverseVisible(o => { if (o.isMesh) visibleMeshes++; });
+    return { meshes, visibleMeshes, levels:Object.keys(levels), currentView, plan, proposed };
+  },
+};

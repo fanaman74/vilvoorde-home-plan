@@ -37,7 +37,9 @@
         <div class="switch" role="group" aria-label="View">
           <button id="orbit" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7Zm0 10 9-5m-9 5L3 7m9 5v10"/></svg>3D</button>
           <button id="plan" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 21h7V3H3v18h6M3 12h5m5 0h8M12 3v5"/></svg>Plan</button>
+          <button id="walk" aria-pressed="false" title="Explore at eye level"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="14" cy="4" r="2"/><path d="m6 13 1-4 5-2 3 5 4 1M12 8l-2 7-5 6m5-6 5 2 2 5"/></svg>Walk</button>
         </div>
+        <select id="jump" aria-label="Go to a room" hidden></select>
         <button id="measure" aria-pressed="false" title="Measure two points in plan view" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 15 13-13 7 7L9 22Zm5-5 3 3m0-6 2 2m1-5 3 3"/></svg>Measure
         </button>
@@ -49,6 +51,12 @@
       </div>
       <div id="scene">
         <canvas id="annotations" aria-hidden="true"></canvas>
+        <div id="pad" aria-label="Walk controls" role="group" hidden>
+          <button data-move="ArrowLeft" aria-label="Turn left">↶</button>
+          <button data-move="KeyW" aria-label="Move forward">↑</button>
+          <button data-move="KeyS" aria-label="Move back">↓</button>
+          <button data-move="ArrowRight" aria-label="Turn right">↷</button>
+        </div>
         <p id="fallback">Loading the house…</p>
       </div>
       <div class="viewbar">
@@ -66,6 +74,14 @@
       <div class="heading"><span class="eyebrow">Floor study</span><button id="close" aria-label="Close options">×</button></div>
       <h1 id="floor-title">Ground floor</h1>
       <p id="floor-info"></p>
+      <section id="lighting">
+        <h2>Light</h2>
+        <div class="switch" role="group" aria-label="Lighting">
+          <button id="day" aria-pressed="true">Day</button>
+          <button id="evening" aria-pressed="false">Dusk</button>
+          <button id="night" aria-pressed="false">Night</button>
+        </div>
+      </section>
       <section id="layouts">
         <h2>Furniture layout</h2>
         <div class="switch" role="group" aria-label="Furniture layout">
@@ -77,12 +93,14 @@
       <section class="layers">
         <h2>Layers</h2>
         <label><input type="checkbox" id="labels" checked>Room names</label>
+        <label hidden><input type="checkbox" id="map" checked>Walking map</label>
         <label><input type="checkbox" id="fullwalls">Full wall height</label>
         <label><input type="checkbox" id="roof">Attic roof sections</label>
         <label><input type="checkbox" id="gardendoors">Open garden doors</label>
         <label><input type="checkbox" id="exterior-roofs">Outdoor roofs and awning</label>
         <label><input type="checkbox" id="dimensions">Outdoor dimensions</label>
       </section>
+      <p id="walk-note" hidden>Use the room menu to jump between spaces and the floor tabs to change storeys. Doorways are open for the tour. Ceiling heights and lighting are illustrative.</p>
       <p class="note">All dimensions are estimates. Check measurements on site before ordering furniture or planning work.</p>
     </aside>
   </main>

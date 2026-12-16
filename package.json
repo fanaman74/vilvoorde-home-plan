@@ -8,6 +8,7 @@
     "build": "node work/model/build.mjs",
     "dev": "node scripts/serve.mjs",
     "start": "node scripts/serve.mjs",
+    "check:card": "node scripts/check-card.mjs",
     "check:web": "node scripts/check-web.mjs"
   },
   "engines": { "node": ">=22" },

@@ -34,7 +34,37 @@ try {
     assert.equal(await page.locator('nav button.active').getAttribute('data-floor'), floor);
     assert.ok(await page.evaluate(() => Object.values(houseModel.levels).some(g => g.visible)));
   }
-  // A floor change must not leave the garden in the room framing or hide labels.
+  await mkdir('outputs', {recursive:true});
+  await page.locator('#walk').click();
+  assert.ok(await page.evaluate(() => houseModel.activeCamera.isPerspectiveCamera && !houseModel.controls.enabled));
+  for (const light of ['evening','night','day']) {
+    await page.locator('#' + light).click();
+    assert.equal(await page.evaluate(() => houseModel.stats().lightMode), light);
+  }
+  for (const [id,count] of Object.entries({ground:6,first:4,attic:3,basement:2,garden:4})) {
+    await page.locator('[data-floor="'+id+'"]').click();
+    assert.equal(await page.locator('#jump option').count(),count);
+    for(let i=0;i<count;i++){
+      await page.locator('#jump').selectOption(String(i));
+      assert.ok(await page.evaluate(()=>{
+        const {x,z}=houseModel.activeCamera.position;
+        return houseModel.canStandAt(x,z);
+      }), 'Walk start must be clear in '+id+' at stop '+i);
+    }
+  }
+  await page.locator('[data-floor="ground"]').click();
+  await page.locator('#proposed').click();
+  assert.ok(await page.evaluate(()=>!houseModel.canStandAt(3.5,-6.8)));
+  await page.locator('#original').click();
+  const startZ = await page.evaluate(() => houseModel.activeCamera.position.z);
+  await page.keyboard.down('w');
+  try {
+    await page.waitForFunction(z=>houseModel.activeCamera.position.z < z-.15,startZ);
+  } finally { await page.keyboard.up('w'); }
+  await page.screenshot({path:'outputs/web-walk.png'});
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => houseModel.stats().walking),false);
+  assert.ok(await page.evaluate(() => houseModel.controls.enabled));
   const inside = await page.evaluate(() => houseModel.stats());
   await page.locator('[data-floor="garden"]').click();
   assert.ok((await page.evaluate(() => houseModel.stats().visibleMeshes)) > inside.visibleMeshes);
@@ -103,6 +133,9 @@ try {
   await page.locator('#orbit').click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('[data-floor="first"]').click();
+  await page.locator('#walk').click();
+  assert.ok(await page.locator('#pad').isVisible());
+  await page.locator('#orbit').click();
   await page.locator('#options').click();
   await page.locator('#labels').uncheck();
   await page.locator('#close').click();

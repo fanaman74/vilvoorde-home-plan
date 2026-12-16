@@ -11,6 +11,8 @@ work/**
 !work/model/style.css
 !work/model/shell.html
 !work/model/study.js
+!work/model/tour.js
+!work/model/finishes.js
 !work/model/build.mjs
 work/model/bundle.js
 .DS_Store

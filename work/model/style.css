@@ -79,3 +79,22 @@ input{accent-color:var(--bright);width:16px;height:16px;margin:0}
   .tools,.viewbar{padding-block:4px}
 }
 @media(pointer:coarse){button{min-height:42px}}
+
+#jump{max-width:145px;min-height:40px;padding:7px 10px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;font:inherit}
+#pad{display:flex;position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:2;gap:6px;touch-action:none;user-select:none;-webkit-user-select:none}
+#pad button{background:#10201fe0;width:48px;height:46px;padding:0;border:1px solid #ffffff47;font-size:23px;border-radius:12px;color:#fff;touch-action:none}
+#pad button:hover,#pad button:active{color:var(--well);background:var(--accent)}
+#lighting button{padding-inline:6px;font-size:13px}
+#walk-note{margin-top:14px}
+#scene.walking canvas{cursor:grab}
+#scene.walking canvas:active{cursor:grabbing}
+#jump:focus-visible{outline:2px solid var(--accent)}
+@media(max-width:540px){
+  .tools .switch svg{display:none}
+  #jump{padding-inline:5px;font-size:12px;max-width:105px}
+  .tools .space{display:none}
+}
+@media(max-width:370px){
+  .tools button{padding-inline:5px;font-size:12px}
+  #jump{max-width:85px}
+}
